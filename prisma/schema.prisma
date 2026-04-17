@@ -1,0 +1,58 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Pedido {
+  id              Int       @id @default(autoincrement())
+  codigoPedido    Int       @unique
+  nomePaciente    String
+  dataNascimento  String
+  sexo            String
+  codUnidade      Int
+  integrado       Boolean   @default(false)
+
+  exames          PedidoExame[]
+  documentos      Documento[]
+}
+
+model Exame {
+  id               Int    @id @default(autoincrement())
+  accessionNumber  String @unique
+  nomePaciente     String
+  modalidade       String
+  status           String
+
+  pedidos          PedidoExame[]
+}
+
+model PedidoExame {
+  id                Int    @id @default(autoincrement())
+  codigoItemPedido  Int
+  nomeProcedimento  String
+
+  pedidoId Int
+  exameId  Int
+
+  pedido Pedido @relation(fields: [pedidoId], references: [id])
+  exame  Exame  @relation(fields: [exameId], references: [id])
+
+  @@unique([codigoItemPedido, pedidoId])
+}
+
+model Documento {
+  id               Int    @id @default(autoincrement())
+  codigoDocumento  Int
+  codigoPedido     Int
+  nomeDocumento    String
+  documento        String
+  integrado        Boolean @default(false)
+
+  pedido Pedido @relation(fields: [codigoPedido], references: [codigoPedido])
+
+  @@unique([codigoDocumento, codigoPedido])
+}
