@@ -1,111 +1,250 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Exames API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API backend para recebimento e integração de pedidos de exame, documentos e eventos de chegada de exame. Desenvolvida como parte de um desafio técnico com foco em clareza arquitetural, rastreabilidade e confiabilidade.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+---
 
-## Description
+## Sumário
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- [Visão geral](#visão-geral)
+- [Decisões técnicas](#decisões-técnicas)
+- [Arquitetura](#arquitetura)
+- [Pré-requisitos](#pré-requisitos)
+- [Como executar](#como-executar)
+- [Endpoints](#endpoints)
+- [Exemplos de uso](#exemplos-de-uso)
+- [Regras de negócio](#regras-de-negócio)
+- [Testes](#testes)
+- [Estrutura do projeto](#estrutura-do-projeto)
 
-## Project setup
+---
 
-```bash
-$ npm install
+## Visão geral
+
+A aplicação recebe três tipos de entrada — pedidos, documentos e eventos de exame — e os relaciona automaticamente com base em regras de negócio definidas. O estado de integração de cada pedido e documento é gerenciado de forma explícita, permitindo rastrear exatamente o que foi vinculado e o que ainda está pendente.
+
+---
+
+## Decisões técnicas
+
+### Por que NestJS?
+
+NestJS foi escolhido por oferecer uma arquitetura modular e opinativa que favorece a separação de responsabilidades desde o início. A injeção de dependências nativa facilita a testabilidade — cada service pode ser testado isoladamente com mocks, sem necessidade de bibliotecas externas. Comparado a um Express puro, o NestJS entrega estrutura, validação e tratamento de erros de forma padronizada, reduzindo decisões de arquitetura durante o desenvolvimento.
+
+### Por que Prisma ORM?
+
+O Prisma gera tipos TypeScript diretamente a partir do schema do banco, eliminando uma classe inteira de erros em tempo de execução. Operações como `upsert`, `findUnique` com índices únicos e `updateMany` são atômicas e expressivas. O schema declarativo também serve como documentação viva do banco de dados, facilitando a leitura e a evolução do modelo de dados ao longo do tempo.
+
+### Por que PostgreSQL?
+
+O modelo de dados envolve relações entre entidades (pedidos, exames, documentos) com regras de unicidade e consistência. O PostgreSQL garante integridade referencial via chaves estrangeiras e suporta constraints de unicidade compostas — como a combinação `codigoDocumento + codigoPedido` — que são fundamentais para as regras de negócio desta aplicação.
+
+### Por que Docker Compose?
+
+O Docker Compose permite que qualquer pessoa suba a aplicação completa — API e banco de dados — com um único comando, sem instalar dependências locais além do Docker. O build usa multi-stage para separar o ambiente de compilação do ambiente de produção, resultando em uma imagem final menor e sem ferramentas de desenvolvimento.
+
+### Por que class-validator?
+
+A validação via DTOs com `class-validator` garante que dados inválidos sejam rejeitados na entrada com resposta `400 Bad Request` automática, sem lógica de validação manual nos services. Isso mantém os services focados exclusivamente nas regras de negócio.
+
+### Modelo de integração com flag explícita
+
+A flag `integrado` nos modelos `Pedido` e `Documento` representa o estado de vinculação de forma consultável e direta. Essa abordagem evita joins complexos para verificar o status e torna o estado visível em qualquer consulta simples.
+
+### Tabela intermediária `PedidoExame`
+
+A relação entre `Pedido` e `Exame` é many-to-many com dados adicionais (`codigoItemPedido`, `nomeProcedimento`), o que exige uma tabela intermediária explícita. O Prisma não suporta dados extras em relações implícitas, portanto o modelo `PedidoExame` foi criado para representar essa associação com seus atributos próprios.
+
+---
+
+## Arquitetura
+
+```
+src/
+├── common/
+│   └── filters/
+│       └── http-exception.filter.ts   # Tratamento centralizado de erros
+├── prisma/
+│   ├── prisma.module.ts
+│   └── prisma.service.ts              # Conexão com o banco via PrismaClient
+└── modules/
+    ├── pedidos/
+    │   ├── dto/
+    │   │   └── create-pedido.dto.ts
+    │   ├── pedidos.controller.ts
+    │   ├── pedidos.service.ts
+    │   └── pedidos.module.ts
+    ├── documentos/
+    │   ├── dto/
+    │   │   └── create-documento.dto.ts
+    │   ├── documentos.controller.ts
+    │   ├── documentos.service.ts
+    │   └── documentos.module.ts
+    └── exames/
+        ├── dto/
+        │   └── create-exame.dto.ts
+        ├── exames.controller.ts
+        ├── exames.service.ts
+        └── exames.module.ts
 ```
 
-## Compile and run the project
+Cada módulo encapsula seu próprio controller, service e DTOs. O `PrismaModule` é declarado como `@Global()`, tornando o `PrismaService` disponível em todos os módulos sem importação repetida.
+
+---
+
+## Pré-requisitos
+
+- [Node.js 20+](https://nodejs.org/)
+- [Docker](https://www.docker.com/) e [Docker Compose](https://docs.docker.com/compose/)
+
+---
+
+## Como executar
+
+### Opção 1 — Docker Compose (recomendado)
+
+Sobe a API e o banco juntos:
 
 ```bash
-# development
-$ npm run start
-
-# watch mode
-$ npm run start:dev
-
-# production mode
-$ npm run start:prod
+docker-compose up --build
 ```
 
-## Run tests
+A API estará disponível em `http://localhost:3000`.
 
+Para parar:
 ```bash
-# unit tests
-$ npm run test
-
-# e2e tests
-$ npm run test:e2e
-
-# test coverage
-$ npm run test:cov
+docker-compose down
 ```
 
-## Deployment
-
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
-
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
-
+Para parar e remover os dados do banco:
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+docker-compose down -v
 ```
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+---
 
-## Resources
+### Opção 2 — Execução local
 
-Check out a few resources that may come in handy when working with NestJS:
+**1. Instale as dependências:**
+```bash
+npm install
+```
 
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
+**2. Configure o arquivo `.env` na raiz:**
+```env
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/exames_db"
+```
 
-## Support
+**3. Suba o banco via Docker:**
+```bash
+docker-compose up postgres -d
+```
 
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
+**4. Execute as migrations:**
+```bash
+npx prisma migrate dev
+```
 
-## Stay in touch
+**5. Inicie a aplicação:**
+```bash
+npm run start:dev
+```
 
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+---
 
-## License
+## Endpoints
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+| Método | Rota | Descrição |
+|--------|------|-----------|
+| `POST` | `/pedidos` | Recebe um pedido de exame |
+| `GET` | `/pedidos/:codigoPedido` | Consulta um pedido pelo código |
+| `POST` | `/documentos` | Recebe um documento vinculado a um pedido |
+| `GET` | `/documentos/:codigoPedido` | Lista documentos de um pedido |
+| `POST` | `/exames` | Registra a chegada de um exame |
+| `GET` | `/exames/:accessionNumber` | Consulta um exame pelo AccessionNumber |
 
-## 🧪 Cobertura de testes
+---
 
-\`\`\`
+## Exemplos de uso
+
+### POST /pedidos
+
+```json
+{
+  "CodigoPedido": 616,
+  "NomePaciente": "ALEFHER MONTONI DE ALMEIDA",
+  "DataNascimento": "19970601",
+  "Sexo": "M",
+  "CodUnidade": 104,
+  "Exames": [
+    {
+      "CodigoItemPedido": 930,
+      "AccessionNumber": "930",
+      "Modalidade": "CR",
+      "NomeProcedimento": "RX ANTEBRACO ESQUERDO"
+    }
+  ]
+}
+```
+
+### POST /documentos
+
+```json
+{
+  "CodigoDocumento": 251,
+  "CodigoPedido": 616,
+  "NomeDocumento": "PEDIDO",
+  "Documento": "base64"
+}
+```
+
+### POST /exames
+
+```json
+{
+  "AccessionNumber": "930",
+  "NomePaciente": "ALEFHER MONTONI DE ALMEIDA",
+  "Modalidade": "CR",
+  "Status": "NOVO"
+}
+```
+
+---
+
+## Regras de negócio
+
+| Cenário | Comportamento |
+|---------|--------------|
+| Pedido chega sem exame correspondente | Salvo com `integrado: false` |
+| Pedido chega e já existe exame com mesmo AccessionNumber | Salvo com `integrado: true` |
+| Pedido chega novamente com novo exame | Apenas o exame novo é adicionado |
+| Documento chega para pedido não integrado | Salvo com `integrado: false` |
+| Documento duplicado | Retorna erro `409 Conflict` |
+| Exame chega referente a pedido existente | Pedido marcado como `integrado: true` e documentos pendentes vinculados automaticamente |
+
+---
+
+## Testes
+
+Rodar todos os testes:
+```bash
+npm run test
+```
+
+Rodar com cobertura:
+```bash
 npm run test:cov
-\`\`\`
+```
 
-| Módulo             | Statements | Funções | Linhas |
-| ------------------ | ---------- | ------- | ------ |
-| pedidos.service    | 100%       | 100%    | 100%   |
-| documentos.service | 100%       | 100%    | 100%   |
-| exames.service     | 100%       | 100%    | 100%   |
-| pedidos.controller | 100%       | 100%    | 100%   |
+Cobertura dos módulos principais:
+
+| Módulo | Statements | Funções | Linhas |
+|--------|-----------|---------|--------|
+| `pedidos.service` | 100% | 100% | 100% |
+| `pedidos.controller` | 100% | 100% | 100% |
+| `documentos.service` | 100% | 100% | 100% |
+| `documentos.controller` | 100% | 100% | 100% |
+| `exames.service` | 100% | 100% | 100% |
+| `exames.controller` | 100% | 100% | 100% |
+
+Os testes são unitários e usam mocks do `PrismaService`, garantindo que cada camada seja testada de forma isolada, sem dependência de banco de dados.
