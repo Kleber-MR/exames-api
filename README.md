@@ -96,3 +96,16 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## 🧪 Cobertura de testes
+
+\`\`\`
+npm run test:cov
+\`\`\`
+
+| Módulo             | Statements | Funções | Linhas |
+| ------------------ | ---------- | ------- | ------ |
+| pedidos.service    | 100%       | 100%    | 100%   |
+| documentos.service | 100%       | 100%    | 100%   |
+| exames.service     | 100%       | 100%    | 100%   |
+| pedidos.controller | 100%       | 100%    | 100%   |
